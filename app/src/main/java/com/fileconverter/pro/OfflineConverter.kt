@@ -1,5 +1,6 @@
 package com.fileconverter.pro
 
+import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.graphics.Paint
 import android.graphics.BitmapFactory
