@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(
-                                        modifier = Modifier.size(34.dp).background(Color(0xFF1D9A59, RoundedCornerShape(50)),
+                                        modifier = Modifier.size(34.dp).background(Color(0xFF1D9A59), RoundedCornerShape(50)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text("✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
