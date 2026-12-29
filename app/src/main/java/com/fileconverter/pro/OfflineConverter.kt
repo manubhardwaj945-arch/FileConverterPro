@@ -2,6 +2,8 @@ package com.fileconverter.pro
 
 import android.graphics.pdf.PdfDocument
 import android.graphics.Paint
+import android.graphics.BitmapFactory
+import org.apache.poi.util.Units
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -18,6 +20,8 @@ object OfflineConverter {
         "Word → Excel" -> wordToExcel(data)
         "Excel → PDF" -> excelToPdf(data)
         "PDF → Excel" -> pdfToExcel(data)
+        "JPG → PDF" -> jpgToPdf(data)
+        "JPG → Word" -> jpgToWord(data)
         else -> error("Unsupported conversion")
     }
 
@@ -65,6 +69,48 @@ object OfflineConverter {
         pdfText(data).lines().forEachIndexed { i, line -> sheet.createRow(i).createCell(0).setCellValue(line) }
         return ByteArrayOutputStream().also { wb.write(it); wb.close() }.toByteArray()
     }
+
+    private fun decodeJpg(data: ByteArray) =
+        BitmapFactory.decodeByteArray(data, 0, data.size)
+            ?: throw IllegalArgumentException("Could not read this image. Please choose a JPG or JPEG file.")
+
+    private fun jpgToPdf(data: ByteArray): ByteArray {
+        val bitmap = decodeJpg(data)
+        val doc = PdfDocument()
+        try {
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+            val scale = minOf(555f / bitmap.width, 802f / bitmap.height)
+            val w = bitmap.width * scale
+            val h = bitmap.height * scale
+            val left = (595f - w) / 2f
+            val top = (842f - h) / 2f
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            page.canvas.drawBitmap(bitmap, null, android.graphics.RectF(left, top, left + w, top + h), paint)
+            doc.finishPage(page)
+            return ByteArrayOutputStream().also { doc.writeTo(it); doc.close() }.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun jpgToWord(data: ByteArray): ByteArray {
+        val bitmap = decodeJpg(data)
+        val doc = XWPFDocument()
+        try {
+            val maxWidthEmu = Units.toEMU(6.3)
+            val maxHeightEmu = Units.toEMU(8.5)
+            val ratio = minOf(maxWidthEmu.toDouble() / bitmap.width, maxHeightEmu.toDouble() / bitmap.height)
+            val width = (bitmap.width * ratio).toInt()
+            val height = (bitmap.height * ratio).toInt()
+            val imageBytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+            val run = doc.createParagraph().createRun()
+            run.addPicture(ByteArrayInputStream(imageBytes), XWPFDocument.PICTURE_TYPE_JPEG, "image.jpg", width, height)
+            return ByteArrayOutputStream().also { doc.write(it); doc.close() }.toByteArray()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun makePdf(lines: List<String>): ByteArray {
         val doc = PdfDocument()
         val paint = Paint().apply { textSize = 11f }
