@@ -1,6 +1,9 @@
 package com.fileconverter.pro
 
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfDocument
+import java.io.ByteArrayOutputStream
 import android.os.Bundle
 import android.content.ContentValues
 import android.os.Environment
@@ -17,6 +20,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,6 +42,11 @@ private val Muted = Color(0xFF71809A)
 
 class MainActivity : ComponentActivity() {
     private var selected: Uri? = null
+    private var capturedBitmap by mutableStateOf<Bitmap?>(null)
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        capturedBitmap = bitmap
+        status = if (bitmap == null) "Camera capture cancelled." else "Photo captured. Save it as PDF below."
+    }
     private var conversion by mutableStateOf("PDF → Word")
     private var status by mutableStateOf("Choose a file to get started.")
     private val pick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -68,6 +80,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun scannedImageToPdf(bitmap: Bitmap): ByteArray {
+        val document = PdfDocument()
+        try {
+            val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+            val page = document.startPage(pageInfo)
+            val canvas = page.canvas
+            val scale = minOf(555f / bitmap.width, 802f / bitmap.height)
+            val width = bitmap.width * scale
+            val height = bitmap.height * scale
+            val left = (595f - width) / 2f
+            val top = (842f - height) / 2f
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(bitmap, null, android.graphics.RectF(left, top, left + width, top + height), paint)
+            document.finishPage(page)
+            val output = ByteArrayOutputStream()
+            document.writeTo(output)
+            return output.toByteArray()
+        } finally {
+            document.close()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(243, 246, 252)
@@ -97,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Surface(modifier = Modifier.fillMaxSize(), color = Pale) {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,13 +208,72 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Button(
-                                onClick = { conversion = choice; pick.launch(arrayOf("*/*")) },
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
-                                shape = RoundedCornerShape(15.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Blue)
-                            ) {
-                                Text("＋   Choose a file", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Button(
+                                    onClick = { conversion = choice; pick.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.weight(1f).height(52.dp),
+                                    shape = RoundedCornerShape(15.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                                ) {
+                                    Text("＋  Choose file", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { camera.launch(null) },
+                                    modifier = Modifier.weight(1f).height(52.dp),
+                                    shape = RoundedCornerShape(15.dp)
+                                ) {
+                                    Text("📷  Camera", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            capturedBitmap?.let { bitmap ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Color.White,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE3E9F2))
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Captured document preview", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        androidx.compose.foundation.Image(
+                                            bitmap = bitmap.asImageBitmap(),
+                                            contentDescription = "Captured document",
+                                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                                            contentScale = ContentScale.Fit
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(onClick = { camera.launch(null) }, modifier = Modifier.weight(1f)) {
+                                                Text("Retake photo")
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    if (!isConverting) {
+                                                        isConverting = true
+                                                        showSuccess = false
+                                                        status = "Creating PDF from camera photo…"
+                                                        scope.launch {
+                                                            try {
+                                                                withContext(Dispatchers.IO) {
+                                                                    val pdfBytes = scannedImageToPdf(bitmap)
+                                                                    saveConvertedToDownloads(pdfBytes, "Image → PDF")
+                                                                }
+                                                                status = "Scanned PDF saved in Downloads/FileConverterPro"
+                                                                showSuccess = true
+                                                            } catch (e: Exception) {
+                                                                status = "PDF save failed: ${e.message ?: "unknown error"}"
+                                                            } finally {
+                                                                isConverting = false
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                enabled = !isConverting
+                                            ) {
+                                                Text("Save as PDF")
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             Button(
                                 onClick = {
