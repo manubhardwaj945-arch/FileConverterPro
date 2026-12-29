@@ -2,9 +2,18 @@ package com.fileconverter.pro
 
 import android.net.Uri
 import android.os.Bundle
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -32,19 +41,30 @@ class MainActivity : ComponentActivity() {
         selected = uri
         status = if (uri == null) "No file selected." else "File selected. You're ready to convert."
     }
-    private val save = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val source = selected
-        if (uri == null || source == null) {
-            status = "Save cancelled."
-            return@registerForActivityResult
+    private fun saveConvertedToDownloads(bytes: ByteArray, format: String): Uri {
+        val (extension, mime) = when (format.substringAfter("→ ").trim()) {
+            "Word" -> ".docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "PDF" -> ".pdf" to "application/pdf"
+            else -> ".xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         }
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "FileConverterPro_${System.currentTimeMillis()}$extension")
+            put(MediaStore.Downloads.MIME_TYPE, mime)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/FileConverterPro")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Could not create file in Downloads")
         try {
-            val bytes = contentResolver.openInputStream(source)!!.use { it.readBytes() }
-            val result = OfflineConverter.convert(bytes, conversion)
-            contentResolver.openOutputStream(uri)!!.use { it.write(result) }
-            status = "Done! Your converted file has been saved."
-        } catch (e: Exception) {
-            status = "Conversion failed: ${e.message ?: "unsupported file"}"
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("Could not write converted file")
+            val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            resolver.update(uri, ready, null, null)
+            return uri
+        } catch (error: Exception) {
+            resolver.delete(uri, null, null)
+            throw error
         }
     }
 
@@ -64,6 +84,9 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 var choice by remember { mutableStateOf("PDF → Word") }
+                var isConverting by remember { mutableStateOf(false) }
+                var showSuccess by remember { mutableStateOf(false) }
+                val scope = rememberCoroutineScope()
                 val options = listOf(
                     "PDF → Word" to "PDF  ·  DOCX",
                     "Word → PDF" to "DOCX  ·  PDF",
@@ -161,16 +184,33 @@ class MainActivity : ComponentActivity() {
                             }
                             Button(
                                 onClick = {
-                                    conversion = choice
-                                    val ext = when (choice.substringAfter("→ ").trim()) {
-                                        "Word" -> ".docx"
-                                        "PDF" -> ".pdf"
-                                        else -> ".xlsx"
+                                    val source = selected
+                                    if (source != null && !isConverting) {
+                                        conversion = choice
+                                        isConverting = true
+                                        showSuccess = false
+                                        status = "Converting your file…"
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    val input = contentResolver.openInputStream(source)
+                                                        ?: throw IllegalStateException("Cannot open selected file")
+                                                    val original = input.use { it.readBytes() }
+                                                    val converted = OfflineConverter.convert(original, choice)
+                                                    saveConvertedToDownloads(converted, choice)
+                                                }
+                                                status = "Saved in Downloads/FileConverterPro"
+                                                showSuccess = true
+                                            } catch (e: Exception) {
+                                                status = "Conversion failed: ${e.message ?: "unsupported file"}"
+                                            } finally {
+                                                isConverting = false
+                                            }
+                                        }
                                     }
-                                    save.launch("FileConverterPro_converted$ext")
                                 },
                                 modifier = Modifier.fillMaxWidth().height(50.dp),
-                                enabled = selected != null,
+                                enabled = selected != null && !isConverting,
                                 shape = RoundedCornerShape(15.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFFE3E9F5),
@@ -179,7 +219,13 @@ class MainActivity : ComponentActivity() {
                                     disabledContentColor = Color(0xFF9AA5B7)
                                 )
                             ) {
-                                Text("Convert & Save  →", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                if (isConverting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(19.dp), strokeWidth = 2.dp, color = Blue)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Converting…", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Text("Convert & Save  →", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
 
@@ -195,6 +241,29 @@ class MainActivity : ComponentActivity() {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(if (selected == null) "Ready when you are" else "File selected", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text(status, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showSuccess, enter = fadeIn() + scaleIn()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color(0xFFE8F8EF),
+                                shape = RoundedCornerShape(16.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB9E8CC))
+                            ) {
+                                Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier.size(34.dp).background(Color(0xFF1D9A59, RoundedCornerShape(50)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(Modifier.width(11.dp))
+                                    Column {
+                                        Text("File saved successfully!", color = Color(0xFF176B40), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text("Find it in Downloads / FileConverterPro", color = Color(0xFF397A59), fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
