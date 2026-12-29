@@ -41,7 +41,7 @@ private val Pale = Color(0xFFF3F6FC)
 private val Muted = Color(0xFF71809A)
 
 class MainActivity : ComponentActivity() {
-    private var selected: Uri? = null
+    private var selected by mutableStateOf<Uri?>(null)
     private var capturedBitmap by mutableStateOf<Bitmap?>(null)
     private val camera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         capturedBitmap = bitmap
