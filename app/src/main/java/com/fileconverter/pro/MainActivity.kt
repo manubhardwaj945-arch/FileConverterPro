@@ -127,7 +127,9 @@ class MainActivity : ComponentActivity() {
                     "Excel → Word" to "XLSX  ·  DOCX",
                     "Word → Excel" to "DOCX  ·  XLSX",
                     "Excel → PDF" to "XLSX  ·  PDF",
-                    "PDF → Excel" to "PDF  ·  XLSX"
+                    "PDF → Excel" to "PDF  ·  XLSX",
+                    "JPG → Word" to "JPG  ·  DOCX",
+                    "JPG → PDF" to "JPG  ·  PDF"
                 )
                 Surface(modifier = Modifier.fillMaxSize(), color = Pale) {
                     Column(
@@ -161,7 +163,7 @@ class MainActivity : ComponentActivity() {
                             Text("Your files,\nyour control.", color = Color.White, fontSize = 27.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
                             Text("Convert documents quickly. Files stay on your device.", color = Color(0xFFE2E9FF), fontSize = 13.sp, lineHeight = 19.sp)
                             Spacer(Modifier.height(3.dp))
-                            Text("6 CONVERSION TOOLS  ·  NO UPLOAD REQUIRED", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Text("8 CONVERSION TOOLS  ·  NO UPLOAD REQUIRED", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
